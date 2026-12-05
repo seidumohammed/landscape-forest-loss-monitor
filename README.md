@@ -8,7 +8,7 @@ and either hectares lost or the share of year-2000 forest lost.
 It is a screening view. Tree cover loss is not the same as deforestation (see
 Limits).
 
-Live map: set up GitHub Pages from the `/docs` folder (see below).
+Live map: https://seidumohammed.github.io/landscape-forest-loss-monitor/
 
 ## What it covers
 
@@ -78,8 +78,8 @@ python -m http.server 8002 --directory docs
 
 ## Publishing the map
 
-The map is a static site in `docs/`. On GitHub, open Settings, then Pages,
-choose "Deploy from a branch", branch `main`, folder `/docs`.
+The map is a static site in `docs/`, served by GitHub Pages from branch `main`,
+folder `/docs`.
 
 ## Data and licences
 
