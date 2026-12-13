@@ -2,12 +2,6 @@ const FIRST_YEAR = 2001;
 const LAST_YEAR = 2024;
 const NO_SHARE = "#dedad0";
 const RAMP = ["#fee8c8", "#fdbb84", "#fc8d59", "#e34a33", "#b30000"];
-const COUNTRY_VIEW = {
-  ALL: { center: [3.5, 7.5], zoom: 3.6 },
-  GHA: { center: [-1.2, 7.9], zoom: 5.6 },
-  CIV: { center: [-5.5, 7.6], zoom: 5.5 },
-  CMR: { center: [12.6, 5.9], zoom: 4.9 },
-};
 
 const MIN_FOREST_HA = 1000; // areas with less forest than this are not ranked or coloured by share
 const state = { level: "regions", country: "ALL", from: FIRST_YEAR, to: LAST_YEAR, metric: "pct", selected: null };
@@ -53,23 +47,36 @@ function breaks(values) {
   return [...new Set(raw)].filter((x) => x > 0);
 }
 
-const map = new maplibregl.Map({
-  container: "map",
-  style: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
-  center: COUNTRY_VIEW.ALL.center,
-  zoom: COUNTRY_VIEW.ALL.zoom,
-  attributionControl: { compact: true },
-});
-map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+// Leaflet draws on a plain canvas, so the map does not need WebGL, and the areas do not wait for the background tiles.
+const map = L.map("map", { zoomControl: false, zoomSnap: 0.5, preferCanvas: true })
+  .setView([6.7, 3.8], 5);
+map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+L.control.zoom({ position: "topright" }).addTo(map);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 18,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+}).addTo(map);
 
-let mapReady = false;
+const areas = L.geoJSON(null, { onEachFeature: (f, layer) => layer.on("click", () => select(f)) }).addTo(map);
+const outline = L.geoJSON(null, { interactive: false, style: { color: "#1f2a24", weight: 2.4, fill: false } }).addTo(map);
+let drawnAreas = null;
 
-function fillExpression(b) {
-  const base = !b.length ? RAMP[2] : null;
-  if (!b.length) return ["case", ["<", ["get", "v"], 0], NO_SHARE, base];
-  const expr = ["step", ["get", "v"], RAMP[0]];
-  b.forEach((x, i) => expr.push(x, RAMP[i + 1]));
-  return ["case", ["<", ["get", "v"], 0], NO_SHARE, expr];
+const fillColour = (v, b) => (v < 0 ? NO_SHARE : b.length ? RAMP[b.filter((x) => v >= x).length] : RAMP[2]);
+
+function drawAreas(feats, b) {
+  const wanted = `${state.level}|${state.country}`;
+  if (wanted !== drawnAreas) {
+    areas.clearLayers();
+    areas.addData({ type: "FeatureCollection", features: feats });
+    drawnAreas = wanted;
+  }
+  areas.setStyle((f) => ({ fillColor: fillColour(f.properties.v, b), fillOpacity: 0.82, color: "#ffffff", weight: 0.7 }));
+  drawOutline();
+}
+
+function drawOutline() {
+  outline.clearLayers();
+  if (state.selected) outline.addData(state.selected).bringToFront();
 }
 
 function refresh() {
@@ -77,10 +84,7 @@ function refresh() {
   annotate(fc);
   const feats = visibleFeatures();
   const b = breaks(feats.map((f) => f.properties.v));
-  if (mapReady) {
-    map.getSource("areas").setData({ type: "FeatureCollection", features: feats });
-    map.setPaintProperty("areas-fill", "fill-color", fillExpression(b));
-  }
+  drawAreas(feats, b);
   renderLegend(b);
   renderCards(feats);
   renderChart(feats);
@@ -195,16 +199,11 @@ function select(f) {
   renderCards(feats);
   renderChart(feats);
   renderTable(feats);
-  if (mapReady) {
-    map.setFilter("areas-selected", state.selected
-      ? ["all", ["==", ["get", "name"], state.selected.properties.name], ["==", ["get", "iso"], state.selected.properties.iso]]
-      : ["==", ["get", "name"], ""]);
-  }
+  drawOutline();
 }
 
 function setView() {
-  const v = COUNTRY_VIEW[state.country];
-  map.easeTo({ center: v.center, zoom: v.zoom, duration: 600 });
+  map.fitBounds(areas.getBounds(), { padding: [8, 8] });
 }
 
 function initControls() {
@@ -247,29 +246,10 @@ async function load() {
   data.regions = await getJson("data/regions.geojson");
   initControls();
   refresh();
+  setView();
   // The page opens on regions, so the larger district file waits until they are drawn.
-  if (mapReady) loadDistricts().catch(() => {});
-  else map.once("load", () => loadDistricts().catch(() => {}));
+  requestAnimationFrame(() => setTimeout(() => loadDistricts().catch(() => {})));
 }
-
-map.on("load", () => {
-  map.addSource("areas", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-  map.addLayer({ id: "areas-fill", type: "fill", source: "areas", paint: { "fill-color": RAMP[2], "fill-opacity": 0.82 } });
-  map.addLayer({ id: "areas-line", type: "line", source: "areas", paint: { "line-color": "#ffffff", "line-width": 0.7 } });
-  map.addLayer({ id: "areas-selected", type: "line", source: "areas", filter: ["==", ["get", "name"], ""],
-    paint: { "line-color": "#1f2a24", "line-width": 2.4 } });
-  map.on("click", "areas-fill", (e) => {
-    const hit = e.features[0];
-    if (!hit) return;
-    const p = hit.properties;
-    const f = visibleFeatures().find((x) => x.properties.name === p.name && x.properties.iso === p.iso);
-    if (f) select(f);
-  });
-  map.on("mouseenter", "areas-fill", () => (map.getCanvas().style.cursor = "pointer"));
-  map.on("mouseleave", "areas-fill", () => (map.getCanvas().style.cursor = ""));
-  mapReady = true;
-  if (data.regions) refresh();
-});
 
 load().catch((err) => {
   $("detail").replaceChildren(el("p", { class: "hint" }, "Could not load the data files: " + err.message));

@@ -27,7 +27,11 @@ main {
 .controls label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
 select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; min-width: 120px; }
 select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-#map { border: 1px solid var(--line); border-radius: 8px; min-height: 420px; }
+/* isolation keeps Leaflet's layers below anything outside the map. */
+#map { border: 1px solid var(--line); border-radius: 8px; min-height: 420px; background: #d4dadc; isolation: isolate; font: inherit; }
+/* A pale grey background, so the colours of the areas stand out. */
+#map .leaflet-tile-pane { filter: grayscale(1) contrast(0.6) brightness(1.25); }
+#map .leaflet-tile { mix-blend-mode: normal; } /* Leaflet's default shows bright joins at half zoom steps. */
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-y: auto; }
 .panel h2 { margin: 14px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .panel h2:first-of-type { margin-top: 12px; }
