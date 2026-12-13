@@ -214,7 +214,15 @@ function initControls() {
   }
   $("from").value = state.from;
   $("to").value = state.to;
-  $("level").addEventListener("change", (e) => { state.level = e.target.value; state.selected = null; refresh(); select(null); });
+  $("level").addEventListener("change", async (e) => {
+    const level = e.target.value;
+    if (!data[level]) {
+      $("detail-title").textContent = "Loading districts…";
+      try { await loadDistricts(); } catch { $("level").value = state.level; refresh(); return; }
+      if ($("level").value !== level) return;
+    }
+    state.level = level; state.selected = null; refresh(); select(null);
+  });
   $("country").addEventListener("change", (e) => { state.country = e.target.value; state.selected = null; refresh(); setView(); select(null); });
   $("metric").addEventListener("change", (e) => { state.metric = e.target.value; refresh(); });
   const range = () => {
@@ -226,15 +234,22 @@ function initControls() {
   $("to").addEventListener("change", range);
 }
 
+const getJson = (url) => fetch(url).then((r) => {
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+});
+let districtsLoading = null;
+const loadDistricts = () => (districtsLoading ??= getJson("data/districts.geojson")
+  .then((d) => { data.districts = d; })
+  .catch((err) => { districtsLoading = null; throw err; }));
+
 async function load() {
-  const [regions, districts] = await Promise.all([
-    fetch("data/regions.geojson").then((r) => r.json()),
-    fetch("data/districts.geojson").then((r) => r.json()),
-  ]);
-  data.regions = regions;
-  data.districts = districts;
+  data.regions = await getJson("data/regions.geojson");
   initControls();
   refresh();
+  // The page opens on regions, so the larger district file waits until they are drawn.
+  if (mapReady) loadDistricts().catch(() => {});
+  else map.once("load", () => loadDistricts().catch(() => {}));
 }
 
 map.on("load", () => {
